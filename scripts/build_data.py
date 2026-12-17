@@ -18,6 +18,7 @@ import io
 import os
 import re
 import sys
+import urllib.parse
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -619,6 +620,75 @@ if unmapped:
     top = sorted(unmapped.items(), key=lambda kv: -kv[1])[:25]
     log("  unmapped in-scope teams (defunct/renamed):", ", ".join(f"{k}×{v}" for k, v in top))
 
+# ---------------------------------------------------------------- NHL.com records for players outside the NHL
+# League feeds get bios wrong (Ethan Haider: the ECHL had no draft and a different height and weight) and often
+# leave out the draft. Anyone the NHL drafted has an NHL.com record, the same source NHL players' bios come from.
+# Find it: a draft pick with the same surname, a compatible first name and goalie/skater matching, whose
+# NHL.com record has the same birth date (or day and month swapped). Former NHL players already have one.
+NHL_STATS = "https://api.nhle.com/stats/rest/en/players"
+nhl_src = {}  # person root -> NHL.com landing
+
+
+def draft_picks(y):
+    d = fetch_json(f"{NHL}/draft/picks/{y}/all", ttl=DAY if y >= CUR else None, ok404=True)
+    return (d or {}).get("picks") or []
+
+
+picks_by_last = defaultdict(list)
+for y, ps in pool(draft_picks, list(range(2003, CUR + 1))).items():
+    for pk in ps or []:
+        picks_by_last[norm((pk.get("lastName") or {}).get("default"))].append(dict(pk, year=y))
+
+cur_nhl_roots = {find(el) for els in current_rows.values() for el in els if el.startswith("NHL:")}
+want = {}  # root -> (dob, [pick])
+for r in cur_roots - cur_nhl_roots:
+    past = sorted(int(el.split(":")[1]) for el in person_elems[r] if el.startswith("NHL:"))
+    if past and landings.get(past[0]):
+        nhl_src[r] = landings[past[0]]
+        continue
+    el = next((e for e in sorted(person_elems[r]) if e in rows_by_elem), None)
+    if not el:
+        continue
+    p = rows_by_elem[el][1]
+    dob = p.get("rawbirthdate") or ""
+    if not valid_dob(dob):
+        continue
+    goalie = (p.get("position") or "").upper() == "G"
+    cands = [pk for pk in picks_by_last.get(norm(p.get("last_name")), [])
+             if same_first(norm(p.get("first_name")), norm((pk.get("firstName") or {}).get("default")))
+             and (pk.get("positionCode") == "G") == goalie]
+    if cands:
+        want[r] = (dob, cands)
+
+
+def nhl_ids_named(key):
+    first, last = key
+    q = urllib.parse.quote(f'lastName="{last}" and firstName="{first}"')
+    d = fetch_json(f"{NHL_STATS}?limit=50&cayenneExp={q}", ttl=30 * DAY)
+    return [x["id"] for x in (d or {}).get("data") or []]
+
+
+name_keys = {((pk.get("firstName") or {}).get("default", ""), (pk.get("lastName") or {}).get("default", ""))
+             for _, cands in want.values() for pk in cands}
+ids_by_name = pool(nhl_ids_named, sorted(name_keys))
+need = sorted({i for ids in ids_by_name.values() for i in ids or []} - set(landings))
+log(f"NHL.com: {len(want)} players match a draft pick by name, {len(need)} NHL.com records to check")
+landings.update(pool(lambda pid: fetch_json(f"{NHL}/player/{pid}/landing", ttl=(5 + pid % 4) * DAY), need))
+for r, (dob, cands) in want.items():
+    hits = {}
+    for pk in cands:
+        key = ((pk.get("firstName") or {}).get("default", ""), (pk.get("lastName") or {}).get("default", ""))
+        for pid in ids_by_name.get(key) or []:
+            d = landings.get(pid) or {}
+            dd = d.get("draftDetails") or {}
+            if d.get("birthDate") in (dob, swapped_dob(dob)) and dd.get("year") == pk["year"] \
+                    and dd.get("overallPick") == pk.get("overallPick"):
+                hits[pid] = d
+    if len(hits) == 1:
+        nhl_src[r] = next(iter(hits.values()))
+log(f"  {len(nhl_src)} players outside the NHL use their NHL.com record for draft and bio")
+
+
 # ---------------------------------------------------------------- reference data (coords, affiliates)
 node_list = sorted(nodes.values(), key=lambda n: ([l["id"] for l in LEAGUES].index(n["league"]), n["name"]))
 ref = reference.resolve(node_list, force=args.reference)
@@ -713,12 +783,13 @@ def bio(el):
                 "wt": p.get("weightInPounds"), "img": p.get("headshot"), "nhl": p["id"]}
     no = p.get("tp_jersey_number") or p.get("jersey_number")
     img = p.get("player_image") or ""
+    hand = ("catches", "shoots") if (p.get("position") or "").upper() == "G" else ("shoots", "catches")  # a goalie's "shoots" is his stick hand
     return {"name": f"{p.get('first_name', '').strip()} {p.get('last_name', '').strip()}".strip(),
             "pos": POS.get((p.get("position") or "").upper(), p.get("position")),
             "no": int(no) if str(no).isdigit() else None,
             "dob": p.get("rawbirthdate") if valid_dob(p.get("rawbirthdate")) else None,
             "from": (p.get("birthplace") or p.get("hometown") or "").strip(" ,") or None,
-            "sh": p.get("shoots") or p.get("catches") or None, "ht": p.get("height") or None,
+            "sh": p.get(hand[0]) or p.get(hand[1]) or None, "ht": p.get("height") or None,
             "wt": int(p["weight"]) if str(p.get("weight", "")).isdigit() else None,
             "img": img if img and "nophoto" not in img else None}
 
@@ -767,6 +838,7 @@ def apply_player_override(rec, o):
 
 
 LEVEL = {l["id"]: i for i, l in enumerate(LEAGUES)}
+bio_fixes = defaultdict(int)  # field -> players whose league-feed value NHL.com corrected
 by_root = defaultdict(list)
 for nid in team_index:
     for el in current_rows.get(nid, []):
@@ -786,6 +858,20 @@ for r, lst in by_root.items():
         dtext, dteam = draft_text(e)
         if dtext:
             break
+    src = nhl_src.get(r)
+    if src:  # NHL.com wins over the league feed for draft, birth date, size and handedness
+        h, dd = src.get("heightInInches"), src.get("draftDetails")
+        nb = {"dob": src.get("birthDate") if valid_dob(src.get("birthDate")) else None, "sh": src.get("shootsCatches"),
+              "ht": f"{h // 12}-{h % 12}" if h else None, "wt": src.get("weightInPounds")}
+        for k, v in nb.items():
+            if v not in (None, ""):
+                if b.get(k) not in (None, "", v):
+                    bio_fixes[k] += 1
+                b[k] = v
+        if dd and dd.get("teamAbbrev"):
+            if not dtext:
+                bio_fixes["draft"] += 1
+            dtext, dteam = f"{dd['year']} R{dd['round']} #{dd['overallPick']} {dd['teamAbbrev']}", dd["teamAbbrev"]
     career = []
     for (y, rf), (gp, nm) in sorted(person_stints[r].items(), key=lambda kv: (kv[0][0], kv[0][1] in team_index)):
         row = [y, encode_ref(rf)]
@@ -807,6 +893,8 @@ for r, lst in by_root.items():
     apply_player_override(rec, (ovr.get("players") or {}).get(rec["id"]))
     player_index[r] = len(players)
     players.append(rec)
+
+log("NHL.com corrections to league-feed bios: " + (", ".join(f"{k} {v}" for k, v in sorted(bio_fixes.items())) or "none"))
 
 teams_out = []
 for n in node_list:
