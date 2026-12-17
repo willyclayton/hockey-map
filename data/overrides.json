@@ -1,9 +1,13 @@
 {
- "_note": "Manual fixes applied on top of data/reference.json (Wikipedia lookups). 'teams' entries win over lookups; affiliation pairs use team ids from data/hockey.json.",
+ "_note": "Manual fixes applied on top of data/reference.json (Wikipedia lookups) and the league feeds. 'teams' entries win over lookups; affiliation pairs use team ids from data/hockey.json. 'players' is keyed by player id in data/hockey.json: bio fields (sh, ht, wt, ...) replace the feed's, 'dr' sets the draft, 'add_seasons' lists [season start year, team id, games] the feeds miss.",
  "teams": {
   "QMJHL-2": {"wiki": "Newfoundland Regiment (ice hockey)", "arena": "Mary Brown's Centre", "city": "St. John's, Newfoundland and Labrador", "lat": 47.56002, "lng": -52.71321, "affiliates": []},
   "QMJHL-60": {"wiki": "Sherbrooke Phoenix", "arena": "Palais des Sports Léopold-Drolet", "city": "Sherbrooke, Quebec", "lat": 45.41056, "lng": -71.88333, "affiliates": []},
   "USHL-21": {"wiki": "USA Hockey National Team Development Program", "arena": "USA Hockey Arena", "city": "Plymouth, Michigan", "lat": 42.38917, "lng": -83.50611, "affiliates": []}
  },
- "affiliations": {"add": [], "remove": []}
+ "affiliations": {"add": [], "remove": []},
+ "players": {
+  "ECHL-10564": {"_who": "Ethan Haider (source: hockeydb.com)", "sh": "R", "ht": "6-2", "wt": 200, "dr": "2019 R5 #148 NSH",
+                 "add_seasons": [[2024, "AHL-327", 1], [2025, "AHL-327", 1]]}
+ }
 }

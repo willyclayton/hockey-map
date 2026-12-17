@@ -46,7 +46,7 @@ You'll find it in the player panel (with a list of where their former teammates 
 
 - **NHL:** api-web.nhle.com provides standings, rosters for every season since 2017-18, and full career histories for current NHL players.
 - **AHL, ECHL, OHL, WHL, QMJHL, USHL, SPHL, PWHL:** the HockeyTech/LeagueStat feeds the league websites use. They provide rosters for every season since 2017-18.
-- **Wikipedia:** arena coordinates and NHL/AHL/ECHL affiliations, cached in `data/reference.json`. Manual fixes go in `data/overrides.json`.
+- **Wikipedia:** arena coordinates and NHL/AHL/ECHL affiliations, cached in `data/reference.json`. Manual fixes go in `data/overrides.json`: team coordinates and affiliations under `teams`/`affiliations`, and per-player corrections (bio, draft, team-seasons the feeds miss) under `players`, keyed by the player id in `data/hockey.json`.
 
 Within a league, players are linked by that league's player ID. Across leagues they're matched by last name and birth date. NHL players get their full career, including college and Europe (international tournaments are left out). Everyone else gets matched seasons from 2017-18 on.
 

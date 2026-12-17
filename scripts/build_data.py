@@ -722,6 +722,29 @@ def draft_text(el):
     return None, None
 
 
+def apply_player_override(rec, o):
+    """Manual fixes from data/overrides.json "players" (keyed by the player's id in hockey.json): bio fields
+    the league feed has wrong, a missing draft, and team-seasons no feed lists (e.g. a one-game call-up)."""
+    if not o:
+        return
+    for k in ("n", "p", "no", "dob", "fr", "sh", "ht", "wt", "img"):
+        if k in o:
+            rec[k] = o[k]
+    if o.get("dr"):
+        rec["dr"] = o["dr"]
+        ab = o["dr"].split()[-1]
+        if f"NHL-{ab}" in team_index:
+            rec["rt"] = team_index[f"NHL-{ab}"]
+    have = {(c[0], c[1]) for c in rec["c"]}
+    for y, tid, gp in o.get("add_seasons") or []:
+        if tid not in team_index:
+            log(f"  !! override for {rec['id']}: unknown team {tid}")
+            continue
+        if (y, team_index[tid]) not in have:
+            rec["c"].append([y, team_index[tid], gp])
+    rec["c"].sort(key=lambda c: (c[0], c[1] >= 0))
+
+
 LEVEL = {l["id"]: i for i, l in enumerate(LEAGUES)}
 by_root = defaultdict(list)
 for nid in team_index:
@@ -760,6 +783,7 @@ for r, lst in by_root.items():
         rec["dr"] = dtext
         if f"NHL-{dteam}" in team_index:
             rec["rt"] = team_index[f"NHL-{dteam}"]
+    apply_player_override(rec, (ovr.get("players") or {}).get(rec["id"]))
     player_index[r] = len(players)
     players.append(rec)
 
