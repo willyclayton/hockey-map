@@ -7,7 +7,6 @@
  },
  "affiliations": {"add": [], "remove": []},
  "players": {
-  "ECHL-10564": {"_who": "Ethan Haider (source: hockeydb.com)", "sh": "R", "ht": "6-2", "wt": 200, "dr": "2019 R5 #148 NSH",
-                 "add_seasons": [[2024, "AHL-327", 1], [2025, "AHL-327", 1]]}
+  "ECHL-10564": {"_who": "Ethan Haider (source: hockeydb.com)", "sh": "R", "ht": "6-2", "wt": 200, "dr": "2019 R5 #148 NSH"}
  }
 }

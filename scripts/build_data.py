@@ -133,12 +133,33 @@ def note_identity(el, league, first, last, dob):
         name_groups[("W" if league in WOMEN else "M", norm(last), dob)].append((el, norm(first)))
 
 
+def swapped_dob(d):
+    y, m, dd = d.split("-")
+    return f"{y}-{dd}-{m}" if m != dd and int(dd) <= 12 else None
+
+
+swap_links = []
+
+
 def link_identities():
     for members in name_groups.values():
         for x in range(len(members)):
             for y in range(x + 1, len(members)):
                 if members[x][0] != members[y][0] and same_first(members[x][1], members[y][1]):
                     union(members[x][0], members[y][0])
+    # One feed with day and month swapped (AHL: Ethan Haider 2001-04-09, ECHL: 2001-09-04). Stricter here:
+    # the full first name must match too.
+    for (g, last, dob), members in list(name_groups.items()):
+        sw = swapped_dob(dob)
+        if not sw or sw < dob or (g, last, sw) not in name_groups:
+            continue
+        for a, fa in members:
+            for b, fb in name_groups[(g, last, sw)]:
+                if fa == fb and a.split(":")[0] != b.split(":")[0] and find(a) != find(b):
+                    union(a, b)
+                    swap_links.append(f"{a}={b}")
+    if swap_links:
+        log(f"  linked by swapped birth day/month: {', '.join(sorted(swap_links))}")
 
 
 # ---------------------------------------------------------------- NHL
